@@ -87,6 +87,41 @@ test('real HTTP download falls back cleanly when server ignores Range (200 OK)',
   }
 });
 
+test('real HTTP download falls back when 206 Content-Range omits total size', async () => {
+  const payload = Buffer.from('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+  const { server, baseUrl } = await startTestServer((req, res) => {
+    const range = req.headers.range;
+    if (range) {
+      const match = /^bytes=(\d+)-(\d*)$/.exec(range);
+      const start = Number(match[1]);
+      const end = match[2] ? Math.min(payload.length - 1, Number(match[2])) : payload.length - 1;
+      const chunk = payload.subarray(start, end + 1);
+      res.writeHead(206, {
+        'Content-Type': 'video/mp4',
+        'Content-Length': String(chunk.length),
+        'Content-Range': `bytes ${start}-${end}/*`,
+      });
+      res.end(chunk);
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': 'video/mp4',
+      'Content-Length': String(payload.length),
+    });
+    res.end(payload);
+  });
+
+  try {
+    const downloaded = await utils.fetchBytesWithResume(`${baseUrl}/unknown-total.mp4`, {
+      concurrency: 4,
+      chunkSize: 10,
+    });
+    assert.equal(Buffer.compare(Buffer.from(downloaded), payload), 0);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});
+
 test('background.js yts-save routes downloads to platform subfolders and sanitizes filenames', async () => {
   const downloadCalls = [];
   const storageData = {

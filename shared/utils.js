@@ -186,6 +186,7 @@
           credentials,
           cache,
           headers: { Range: `bytes=${start}-${end}` },
+          ...(typeof AbortSignal?.timeout === 'function' ? { signal: AbortSignal.timeout(60_000) } : {}),
         });
         if (response.status !== 206 && response.status !== 200) {
           throw new Error(`HTTP ${response.status}`);
@@ -231,7 +232,14 @@
 
     const rangeMatch = /bytes\s+\d+-\d+\/(\d+)/i.exec(first.contentRange || '');
     const total = declaredSize || (rangeMatch ? Number(rangeMatch[1]) : 0);
-    if (!total || first.bytes.length >= total) {
+    if (!total) {
+      if (first.bytes.length < chunkSize) {
+        onProgress?.(1);
+        return first.bytes;
+      }
+      return null;
+    }
+    if (first.bytes.length >= total) {
       onProgress?.(1);
       return first.bytes;
     }
